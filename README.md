@@ -4,14 +4,27 @@ A full-stack health watchdog for ComfyUI instances. Monitors your environment st
 
 ## Install
 
+Requires **Python 3.10+**.
+
 ```bash
 git clone https://github.com/fugnsig/watchupdog
 cd watchupdog
-# Windows:      double-click watchupdog-windows.bat
-# Linux/macOS:  bash watchupdog-linux.sh
+# Windows:  double-click watchupdog-windows.bat
+# macOS:    double-click watchupdog-macos.command
+# Linux:    bash watchupdog-linux.sh
 ```
 
-The launcher handles everything else: Python detection, dependency install, ComfyUI discovery.
+The launcher handles everything else: Python detection, dependency install (bootstrapping a local `.venv` automatically on PEP 668 Linux/macOS systems), ComfyUI discovery, and opening the interactive menu.
+
+### Offline Install
+
+To prepare an air-gapped or offline machine, pre-download wheels on an internet-connected machine:
+
+```bash
+python offline/download_packages.py
+```
+
+Copy the folder (including `offline/packages/`) to the target machine — all three launchers automatically detect and install from local wheels when present.
 
 ## Preview
 
@@ -59,27 +72,37 @@ Arrow-key or shortcut-key driven.
 ## CLI
 
 ```bash
-watchupdog                      # one-shot health report
-watchupdog --watch              # live dashboard, refresh every 5 s
+watchupdog                         # one-shot health report
+watchupdog --watch                 # live dashboard, refresh every 5 s
 watchupdog --watch --interval 10
-watchupdog --json               # machine-readable JSON
+watchupdog --json                  # machine-readable JSON
+watchupdog --html report.html      # export self-contained HTML report
 watchupdog --url http://192.168.1.5:8189
-watchupdog --env-check          # full environment audit (no ComfyUI needed)
-watchupdog --env-check --fix    # audit + auto-fix safe issues
+watchupdog --config custom.toml
+watchupdog --env-check             # full environment audit (no ComfyUI needed)
+watchupdog --env-check --fix       # audit + auto-fix safe issues (snapshots first)
+watchupdog --pip-check             # core torch / pip / GPU compatibility check
+watchupdog --backup                # snapshot pip state + nodes + model inventory
+watchupdog --restore latest --dry-run
+watchupdog --diff latest           # diff two most recent snapshots
+watchupdog --backup-workflows      # zip workflow JSON files
+watchupdog --missing-models        # list models removed since last snapshot
+watchupdog --settings              # open interactive TOML settings editor
 ```
 
 ## Health Checks
 
 | Check | Description |
 |---|---|
-| connectivity | `/system_stats` reachable and returns ComfyUI-specific JSON |
-| disk | WARN < 20 GB free or > 90% used; CRITICAL < 5 GB or > 95% used |
-| queue | Pending queue depth vs. threshold |
-| stale_jobs | Jobs running longer than N minutes (OOM / deadlock indicator) |
-| vram | VRAM % — WARN ≥ 90%, CRITICAL ≥ 97% |
-| ram | System RAM % — WARN ≥ 85% |
-| error_rate | % failed jobs in last N runs |
-| model_files | Expected model filenames detected in node input lists |
+| `connectivity` | `/system_stats` reachable and returns ComfyUI-specific JSON |
+| `disk` | WARN < 20 GB free or > 90% used; CRITICAL < 5 GB or > 95% used |
+| `symlinks` | Scans `<comfyui_path>/models/` for broken symlinks/junctions and cross-drive low disk space |
+| `queue` | Pending queue depth vs. threshold |
+| `stale_jobs` | Jobs running longer than N minutes (OOM / deadlock indicator) |
+| `vram` | VRAM % — WARN ≥ 90%, CRITICAL ≥ 97% |
+| `ram` | System RAM % — WARN ≥ 85% |
+| `error_rate` | % failed jobs in last N runs |
+| `model_files` | Expected model filenames detected in node input lists |
 
 Two additional checks run only when [Nunchaku](https://github.com/mit-han-lab/nunchaku) is installed: node presence + precision hint, and a VRAM anomaly check for quantised models. Both are silently skipped otherwise.
 
@@ -150,9 +173,10 @@ watchupdog-windows.bat / watchupdog-linux.sh / watchupdog-macos.command
 | `pip_checks.py` | Venv package compatibility |
 | `webhooks.py` | Discord + ntfy notifications |
 | `nunchaku.py` | Nunchaku detection + precision mode |
-| `model_scanner.py` | Dynamic model discovery from object_info |
-| `metrics.py` | CPU / RAM / VRAM via psutil + pynvml |
-| `install_comfyui.py` | Git clone + venv bootstrapper |
+| `model_scanner.py` | Dynamic model discovery from `object_info` |
+| `node_scanner.py` | Custom node directory and git metadata scanner |
+| `metrics.py` | CPU / RAM / VRAM via `psutil` + `pynvml` |
+| `install_comfyui.py` | Git clone + venv bootstrapper (uses `presets/minimal.toml`, `presets/nunchaku.toml`) |
 | `find_comfyui.py` | Standalone installation scanner |
 | `symlinks.py` | Symlink / junction scanner for model folders |
 
