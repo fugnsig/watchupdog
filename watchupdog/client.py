@@ -18,8 +18,11 @@ async def probe_for_live_url(primary_url: str, timeout: float = 1.5) -> str | No
     /system_stats.  Returns None if nothing responds.
     Skips the primary_url (already tried by the caller).
     """
-    import re
-    primary_host = re.sub(r":\d+$", "", primary_url.rstrip("/").split("//", 1)[-1])
+    from urllib.parse import urlparse
+    parsed = urlparse(primary_url.rstrip("/"))
+    scheme = parsed.scheme or "http"
+    primary_host = parsed.hostname or primary_url.rstrip("/").split("//", 1)[-1].split(":", 1)[0]
+    primary_norm = primary_url.rstrip("/")
 
     async def _try(url: str) -> str | None:
         try:
@@ -32,15 +35,24 @@ async def probe_for_live_url(primary_url: str, timeout: float = 1.5) -> str | No
         return None
 
     tasks = [
-        _try(f"http://{primary_host}:{port}")
+        asyncio.create_task(_try(f"{scheme}://{primary_host}:{port}"))
         for port in _PROBE_PORTS
-        if f"http://{primary_host}:{port}" != primary_url.rstrip("/")
+        if f"{scheme}://{primary_host}:{port}" != primary_norm
     ]
-    for coro in asyncio.as_completed(tasks):
-        result = await coro
-        if result:
-            return result
-    return None
+    found: str | None = None
+    try:
+        for coro in asyncio.as_completed(tasks):
+            result = await coro
+            if result:
+                found = result
+                break
+    finally:
+        for t in tasks:
+            if not t.done():
+                t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+    return found
 
 
 class ComfyUIClient:

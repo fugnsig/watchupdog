@@ -753,11 +753,20 @@ def _parse_system_stats(raw: dict[str, Any] | None) -> SystemStats:
     ram_used  = int(ram_used_raw)  if isinstance(ram_used_raw,  (int, float)) else 0
     ram_free  = max(0, ram_total - ram_used)
 
+    sys_block = raw.get("system")
+    py_ver_raw = (
+        sys_block.get("python_version")
+        if isinstance(sys_block, dict)
+        else None
+    ) or raw.get("python_version")
+    python_version = str(py_ver_raw) if isinstance(py_ver_raw, str) and py_ver_raw.strip() else None
+
     return SystemStats(
         cpu_utilization=cpu,
         ram_total=ram_total,
         ram_used=ram_used,
         ram_free=ram_free,
+        python_version=python_version,
         devices=devices,
     )
 

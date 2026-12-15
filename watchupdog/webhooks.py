@@ -14,6 +14,7 @@ Config (watchupdog.toml):
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -28,17 +29,19 @@ _COLOUR = {
     "UNKNOWN": 0x95A5A6,  # grey
 }
 
-# Rate-limit state (per webhook URL)
+# Rate-limit state (per webhook URL), guarded for background-thread callers
 _last_fired: dict[str, float] = {}
+_last_fired_lock = threading.Lock()
 
 
 def _should_fire(url: str, min_interval: float) -> bool:
     now = time.time()
-    last = _last_fired.get(url, 0.0)
-    if now - last >= min_interval:
-        _last_fired[url] = now
-        return True
-    return False
+    with _last_fired_lock:
+        last = _last_fired.get(url, 0.0)
+        if now - last >= min_interval:
+            _last_fired[url] = now
+            return True
+        return False
 
 
 def _is_discord(url: str) -> bool:

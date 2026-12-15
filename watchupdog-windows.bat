@@ -15,6 +15,7 @@ set COMFYUI_OVERRIDE=
 set MONITOR_DIR=%~dp0
 set PYTHON=
 set COMFYUI_PATH=
+set COMFYUI_URL=
 
 :: Tell Python to use UTF-8 for all I/O (emoji in node/model names won't crash)
 :: Do NOT use chcp 65001 — it breaks for/f loops in cmd.exe
@@ -82,7 +83,7 @@ if not errorlevel 1 (
 
 :: Scan standard install locations — 64-bit then 32-bit, newest first
 :: Python installer puts 64-bit under Python3XX, 32-bit under Python3XX-32
-for %%V in (316 315 314 313 312 311 310 309) do (
+for %%V in (316 315 314 313 312 311 310) do (
     :: 64-bit user install
     set _TRY=%LOCALAPPDATA%\Programs\Python\Python%%V\python.exe
     if exist "!_TRY!" ( set PYTHON=!_TRY! & goto python_found )
@@ -118,17 +119,19 @@ for %%B in (
     if exist "%%~B\envs\comfyui3\python.exe"        ( set PYTHON=%%~B\envs\comfyui3\python.exe        & goto python_found )
 )
 
+echo [FAIL] Python 3.10+ not found. Install from https://python.org
 pause & exit /b 1
 
 :python_found
-:: ── Version check — must be 3.9+ ────────────────────────────────────────────
+:: ── Version check — must be 3.10+ ───────────────────────────────────────────
 set _TMPVER=%TEMP%\comfyui_pyver.txt
 "%PYTHON%" -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" > "%_TMPVER%" 2>nul
 set /p _PYVER= < "%_TMPVER%"
 del "%_TMPVER%" >nul 2>&1
 
-"%PYTHON%" -c "import sys; exit(0 if sys.version_info >= (3,9) else 1)" >nul 2>&1
+"%PYTHON%" -c "import sys; exit(0 if sys.version_info >= (3,10) else 1)" >nul 2>&1
 if errorlevel 1 (
+    echo [FAIL] Python 3.10+ required ^(found !_PYVER! at %PYTHON%^).
     pause & exit /b 1
 )
 
@@ -138,6 +141,7 @@ set _TMPARCHI=%TEMP%\comfyui_archi.txt
 set /p _PYBITS= < "%_TMPARCHI%"
 del "%_TMPARCHI%" >nul 2>&1
 if "!_PYBITS!"=="32" (
+    echo [WARN] 32-bit Python detected. PyTorch and ComfyUI require 64-bit Python.
     pause
 )
 
@@ -145,7 +149,10 @@ if "!_PYBITS!"=="32" (
 "%PYTHON%" -m pip --version >nul 2>&1
 if errorlevel 1 (
     "%PYTHON%" -m ensurepip --upgrade >nul 2>&1
-    if errorlevel 1 ( pause & exit /b 1 )
+    if errorlevel 1 (
+        echo [FAIL] pip is not available and ensurepip failed.
+        pause & exit /b 1
+    )
 )
 
 :: Strip trailing backslash from MONITOR_DIR early so all pip install -e calls
@@ -154,28 +161,44 @@ if errorlevel 1 (
 set "_MDIR=%MONITOR_DIR%"
 if "!_MDIR:~-1!"=="\" set "_MDIR=!_MDIR:~0,-1!"
 
+:: Detect pre-downloaded offline wheels if present
+set "_PIP_OFFLINE="
+if exist "!_MDIR!\offline\packages\*.whl" (
+    set "_PIP_OFFLINE=--no-index --find-links ^"!_MDIR!\offline\packages^""
+)
+
 :: ── 3. Core deps for the tool itself ─────────────────────────
-"%PYTHON%" -c "import rich, click, httpx, pydantic" >nul 2>&1
+"%PYTHON%" -c "import rich, click, httpx, pydantic, psutil" >nul 2>&1
 if errorlevel 1 (
-    "%PYTHON%" -m pip install rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --quiet 2>nul
-    "%PYTHON%" -c "import rich, click, httpx, pydantic" >nul 2>&1
+    "%PYTHON%" -m pip install !_PIP_OFFLINE! rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --quiet 2>nul
+    "%PYTHON%" -c "import rich, click, httpx, pydantic, psutil" >nul 2>&1
     if errorlevel 1 (
-        "%PYTHON%" -m pip install rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --user --quiet 2>nul
+        "%PYTHON%" -m pip install !_PIP_OFFLINE! rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --user --quiet 2>nul
     )
-    "%PYTHON%" -c "import rich, click, httpx, pydantic" >nul 2>&1
-    if errorlevel 1 ( pause & exit /b 1 )
+    "%PYTHON%" -c "import rich, click, httpx, pydantic, psutil" >nul 2>&1
+    if errorlevel 1 (
+        echo [FAIL] Could not install required Python packages ^(rich, click, httpx, pydantic, psutil^).
+        pause & exit /b 1
+    )
 )
 
 :: ── 4. watchupdog installed? ─────────────────────────────
 "%PYTHON%" -c "import watchupdog" >nul 2>&1
 if errorlevel 1 (
-    "%PYTHON%" -m pip install -e "!_MDIR!" --quiet 2>nul
+    "%PYTHON%" -m pip install !_PIP_OFFLINE! --no-build-isolation -e "!_MDIR!" --quiet 2>nul
     "%PYTHON%" -c "import watchupdog" >nul 2>&1
     if errorlevel 1 (
-        "%PYTHON%" -m pip install -e "!_MDIR!" --user --quiet 2>nul
+        "%PYTHON%" -m pip install !_PIP_OFFLINE! -e "!_MDIR!" --quiet 2>nul
     )
     "%PYTHON%" -c "import watchupdog" >nul 2>&1
-    if errorlevel 1 ( pause & exit /b 1 )
+    if errorlevel 1 (
+        "%PYTHON%" -m pip install !_PIP_OFFLINE! -e "!_MDIR!" --user --quiet 2>nul
+    )
+    "%PYTHON%" -c "import watchupdog" >nul 2>&1
+    if errorlevel 1 (
+        echo [FAIL] Could not install watchupdog from "!_MDIR!".
+        pause & exit /b 1
+    )
 )
 
 :: ── 5. Find ComfyUI ───────────────────────────────────────────
@@ -202,14 +225,12 @@ if not "!_PORTINPUT!"=="" set COMFYUI_URL=http://127.0.0.1:!_PORTINPUT!
 :: ── Launch interactive menu ───────────────────────────────────
 :comfyui_found
 
-:: Read URL from watchupdog.toml if present — leave empty if not configured
-:: (Python will probe all common ports and detect the live instance automatically)
-set COMFYUI_URL=
+:: Read URL from watchupdog.toml if present (overrides empty URL only if set in TOML)
 set _TMPCFG=%TEMP%\comfyui_url.txt
-"%PYTHON%" -c "import pathlib;p=pathlib.Path(r'%MONITOR_DIR%watchupdog.toml');print(next((l.split('=',1)[1].strip().strip(chr(34)).strip(chr(39)) for l in (p.read_text().splitlines() if p.exists() else []) if l.strip().startswith('url') and '=' in l),''))" > "%_TMPCFG%" 2>nul
+"%PYTHON%" -c "import importlib,pathlib,sys; p=pathlib.Path(sys.argv[1]); tl=importlib.import_module('tomllib' if sys.version_info>=(3,11) else 'tomli'); d=tl.loads(p.read_text('utf-8')) if p.exists() else {}; print(d.get('url','') if isinstance(d.get('url'),str) else '')" "!_MDIR!\watchupdog.toml" > "%_TMPCFG%" 2>nul
 set /p _CFGURL= < "%_TMPCFG%"
 del "%_TMPCFG%" >nul 2>&1
-if not "!_CFGURL!"=="" set COMFYUI_URL=!_CFGURL!
+if not "!_CFGURL!"=="" if "!COMFYUI_URL!"=="" set COMFYUI_URL=!_CFGURL!
 
 :: Strip trailing backslash from COMFYUI_PATH — same reason as _MDIR above.
 :: "path\" makes the C-runtime treat \" as an escaped quote, corrupting the

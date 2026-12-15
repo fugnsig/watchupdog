@@ -5,7 +5,7 @@
 #  Compatible with: macOS 12+ (Intel & Apple Silicon)
 #
 #  To allow running: right-click > Open, or run once in
-#  Terminal:  chmod +x watchupdog.command
+#  Terminal:  chmod +x watchupdog-macos.command
 # ============================================================
 
 MONITOR_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,7 +26,7 @@ _try_python() {
     local py="$1"
     if command -v "$py" &>/dev/null; then
         local ver
-        ver=$("$py" -c "import sys; print(sys.version_info >= (3,9))" 2>/dev/null)
+        ver=$("$py" -c "import sys; print(sys.version_info >= (3,10))" 2>/dev/null)
         if [ "$ver" = "True" ]; then
             PYTHON=$(command -v "$py")
             return 0
@@ -45,9 +45,14 @@ elif [ -n "$CONDA_EXE" ]; then
     [ -f "$_CONDA_BASE/bin/python3" ] && PYTHON="$_CONDA_BASE/bin/python3"
 fi
 
+# Reuse existing local launcher venv if present
+if [ -z "$PYTHON" ] && [ -f "$MONITOR_DIR/.venv/bin/python3" ]; then
+    PYTHON="$MONITOR_DIR/.venv/bin/python3"
+fi
+
 # PATH / Homebrew (Intel: /usr/local, Apple Silicon: /opt/homebrew)
 if [ -z "$PYTHON" ]; then
-for candidate in python3.16 python3.15 python3.14 python3.13 python3.12 python3.11 python3.10 python3.9 python3 python; do
+for candidate in python3.16 python3.15 python3.14 python3.13 python3.12 python3.11 python3.10 python3 python; do
     _try_python "$candidate" && break
 done
 fi
@@ -96,13 +101,13 @@ fi
 
 # macOS system Python (last resort, often outdated)
 if [ -z "$PYTHON" ] && [ -f "/usr/bin/python3" ]; then
-    ver=$("/usr/bin/python3" -c "import sys; print(sys.version_info >= (3,9))" 2>/dev/null)
+    ver=$("/usr/bin/python3" -c "import sys; print(sys.version_info >= (3,10))" 2>/dev/null)
     [ "$ver" = "True" ] && PYTHON="/usr/bin/python3"
 fi
 
 if [ -z "$PYTHON" ]; then
-    osascript -e 'display alert "Python 3.9+ not found" message "Install Python from https://python.org or via Homebrew:\n\nbrew install python3"' 2>/dev/null || true
-    echo "[FAIL] Python 3.9+ not found."
+    osascript -e 'display alert "Python 3.10+ not found" message "Install Python from https://python.org or via Homebrew:\n\nbrew install python3"' 2>/dev/null || true
+    echo "[FAIL] Python 3.10+ not found."
     echo "       Install with:  brew install python3"
     echo "       Or download:   https://python.org"
     read -rp "Press Enter to exit..."
@@ -140,18 +145,30 @@ fi
     }
 }
 
+# Detect pre-downloaded offline wheels if present
+_PIP_OFFLINE=()
+if compgen -G "$MONITOR_DIR/offline/packages/*.whl" >/dev/null 2>&1; then
+    _PIP_OFFLINE=(--no-index --find-links "$MONITOR_DIR/offline/packages")
+fi
+
 # ── 3. Core deps ─────────────────────────────────────────────
-"$PYTHON" -c "import rich, click, httpx, pydantic" 2>/dev/null || {
+"$PYTHON" -c "import rich, click, httpx, pydantic, psutil" 2>/dev/null || {
     echo "[INFO] Installing core packages..."
-    "$PYTHON" -m pip install rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --quiet 2>/dev/null \
-    || "$PYTHON" -m pip install rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --user --quiet 2>/dev/null
+    if ! "$PYTHON" -m pip install "${_PIP_OFFLINE[@]}" rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --quiet 2>/dev/null \
+        && ! "$PYTHON" -m pip install "${_PIP_OFFLINE[@]}" rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --user --quiet 2>/dev/null; then
+        # PEP 668 externally-managed Python (Homebrew 3.12+): bootstrap a local .venv
+        echo "[INFO] Creating local virtual environment at $MONITOR_DIR/.venv..."
+        "$PYTHON" -m venv "$MONITOR_DIR/.venv" 2>/dev/null && PYTHON="$MONITOR_DIR/.venv/bin/python3"
+        "$PYTHON" -m pip install "${_PIP_OFFLINE[@]}" rich click "httpx>=0.27" "pydantic>=2.0" psutil tomli --quiet 2>/dev/null || true
+    fi
 }
 
 # ── 4. Install watchupdog ─────────────────────────────────
 "$PYTHON" -c "import watchupdog" 2>/dev/null || {
     echo "[INFO] Installing watchupdog..."
-    "$PYTHON" -m pip install -e "$MONITOR_DIR" --quiet 2>/dev/null \
-    || "$PYTHON" -m pip install -e "$MONITOR_DIR" --user --quiet 2>/dev/null
+    "$PYTHON" -m pip install "${_PIP_OFFLINE[@]}" --no-build-isolation -e "$MONITOR_DIR" --quiet 2>/dev/null \
+    || "$PYTHON" -m pip install "${_PIP_OFFLINE[@]}" -e "$MONITOR_DIR" --quiet 2>/dev/null \
+    || "$PYTHON" -m pip install "${_PIP_OFFLINE[@]}" -e "$MONITOR_DIR" --user --quiet 2>/dev/null
 }
 "$PYTHON" -c "import watchupdog" 2>/dev/null || {
     echo "[FAIL] Could not install watchupdog. Check your internet connection."
@@ -174,14 +191,17 @@ fi
 
 # ── 6. Read URL from config ───────────────────────────────────
 TOML="$MONITOR_DIR/watchupdog.toml"
-if [ -f "$TOML" ]; then
+if [ -f "$TOML" ] && [ -z "$COMFYUI_URL" ]; then
     _CFG_URL=$("$PYTHON" -c "
-import re, pathlib
-p = pathlib.Path('$TOML')
-t = p.read_text() if p.exists() else ''
-m = re.search(r'url\s*=\s*\"([^\"]+)\"', t)
-print(m.group(1) if m else '')
-" 2>/dev/null || true)
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+if sys.version_info >= (3, 11):
+    import tomllib as tl
+else:
+    import tomli as tl
+d = tl.loads(p.read_text('utf-8')) if p.exists() else {}
+print(d.get('url', '') if isinstance(d.get('url'), str) else '')
+" "$TOML" 2>/dev/null || true)
     [ -n "$_CFG_URL" ] && COMFYUI_URL="$_CFG_URL"
 fi
 
@@ -195,8 +215,8 @@ while true; do
         --launcher "$_LAUNCHER"
     echo ""
     read -rp "  R = Relaunch   X = Exit: " _choice
-    case "${_choice,,}" in
-        r) continue ;;
+    case "$_choice" in
+        [Rr]) continue ;;
         *) break ;;
     esac
 done

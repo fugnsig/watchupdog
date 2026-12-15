@@ -5,10 +5,10 @@ watchupdog — Offline Package Downloader
 Run this script on an internet-connected machine to pre-download all
 required Python wheel files into the  offline/packages/  directory.
 
-Once downloaded, copy the entire  watchupdog_monitor/  folder
+Once downloaded, copy the entire  watchupdog/  folder
 (including  offline/packages/ ) to the target offline machine.
-The install scripts (install-windows.bat, install-linux.sh,
-install-macos.command) will automatically detect and use the local
+The launchers (watchupdog-windows.bat, watchupdog-linux.sh,
+watchupdog-macos.command) will automatically detect and use the local
 wheels instead of downloading from the internet.
 
 Usage:
@@ -42,8 +42,6 @@ OPTIONAL_PACKAGES = [
     "pynvml>=11.0",       # NVIDIA GPU metrics
     "fastapi>=0.110",     # Web dashboard server
     "uvicorn>=0.29",      # ASGI server for dashboard
-    "websockets>=12.0",   # WebSocket support
-    "aiohttp>=3.9",       # Async HTTP
 ]
 
 # Build / setuptools wheels (needed for pip install -e . on some systems)
@@ -72,11 +70,11 @@ def download(packages: list[str], dest: Path, extra_args: list[str]) -> dict[str
         else:
             # Retry without --quiet to show the error
             print("  FAILED (retrying with verbose output...)")
-            subprocess.call([
+            rc2 = subprocess.call([
                 sys.executable, "-m", "pip", "download",
                 pkg, "--dest", str(dest),
-            ])
-            results[pkg] = False
+            ] + extra_args)
+            results[pkg] = (rc2 == 0)
     return results
 
 

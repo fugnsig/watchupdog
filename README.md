@@ -109,10 +109,10 @@ checkpoints = ["v1-5-pruned-emaonly.safetensors"]
 vae         = ["vae-ft-mse-840000-ema-pruned.safetensors"]
 
 [webhooks]
-discord_url = ""
-ntfy_url    = ""
-cooldown    = 300
-on_warn     = false
+discord_url          = ""
+ntfy_url             = ""
+min_interval_seconds = 300
+on_warn              = false
 ```
 
 ## Architecture
@@ -180,8 +180,7 @@ Configure Discord and ntfy.sh URLs in `[webhooks]`. Fires on CRITICAL by default
 ## Running Tests
 
 ```bash
-pip install -e ".[all]"
-pip install pytest pytest-asyncio respx
+pip install -e ".[all,dev]"
 pytest -v
 ```
 
