@@ -268,6 +268,7 @@ async def _run_health_check() -> dict[str, Any]:
 
     # 2c. Symlink awareness
     sym_check, _ = check_symlinks(
+        comfyui_path=cfg.get("comfyui_path"),
         warn_gb=disk_warn_gb,
         critical_gb=disk_crit_gb,
     )
