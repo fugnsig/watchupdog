@@ -18,6 +18,7 @@ except ImportError:
         "Install with: pip install 'fastapi>=0.110' 'uvicorn>=0.29'"
     )
 
+from . import __version__
 from .checks import (
     check_connectivity,
     check_disk_space,
@@ -36,8 +37,7 @@ from .config import load_config
 from .models import FullHealthReport, HealthStatus
 from .nunchaku import detect_nunchaku
 
-_cfg = load_config()
-app = FastAPI(title="watchupdog dashboard", version="0.1.0")
+app = FastAPI(title="watchupdog dashboard", version=__version__)
 
 _HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -81,12 +81,20 @@ _HTML = """<!DOCTYPE html>
 const STATUS_CLASS = {OK:'ok',WARN:'warn',CRITICAL:'crit',UNKNOWN:'unk'};
 const STATUS_ICON  = {OK:'✅',WARN:'⚠️',CRITICAL:'❌',UNKNOWN:'?'};
 
+function esc(s){
+  return String(s == null ? '' : s)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
+}
 function fmt_bytes(b){ if(!b) return '—'; return (b/(1024**3)).toFixed(1)+' GB'; }
 function pct_class(p,w,c){ return p>=c?'val-crit':p>=w?'val-warn':'val-ok'; }
 
 function card(title, rows){
-  let html='<div class="card"><h2>'+title+'</h2>';
-  rows.forEach(([k,v,cls])=>{ html+='<div class="row"><span>'+k+'</span><span class="'+(cls||'')+'">'+v+'</span></div>'; });
+  let html='<div class="card"><h2>'+esc(title)+'</h2>';
+  rows.forEach(([k,v,cls])=>{ html+='<div class="row"><span>'+esc(k)+'</span><span class="'+esc(cls||'')+'">'+esc(v)+'</span></div>'; });
   return html+'</div>';
 }
 
@@ -102,7 +110,7 @@ async function refresh(){
 
     // Alerts
     const al=document.getElementById('alerts');
-    al.innerHTML=d.alerts.map(a=>'<div class="alert">'+a+'</div>').join('');
+    al.innerHTML=(d.alerts||[]).map(a=>'<div class="alert">'+esc(a)+'</div>').join('');
 
     // Cards
     const cards=[];
@@ -160,7 +168,9 @@ async function refresh(){
     const tb=document.getElementById('check-table');
     let rows='<tr><th>Check</th><th>Status</th><th>Detail</th></tr>';
     (d.checks||[]).forEach(c=>{
-      rows+='<tr><td>'+c.name+'</td><td class="'+(STATUS_CLASS[c.status]||'')+'">'+STATUS_ICON[c.status]+' '+c.status+'</td><td>'+c.message+'</td></tr>';
+      const cls=STATUS_CLASS[c.status]||'';
+      const icon=STATUS_ICON[c.status]||'?';
+      rows+='<tr><td>'+esc(c.name)+'</td><td class="'+cls+'">'+icon+' '+esc(c.status)+'</td><td>'+esc(c.message)+'</td></tr>';
     });
     tb.innerHTML=rows;
 
@@ -200,8 +210,9 @@ async def _run_health_check() -> dict[str, Any]:
     also be added here.  The only intentional difference is that running_since
     is always None (single-shot; the server has no persistent watch state).
     """
-    url        = _cfg.url
-    thresholds = _cfg.thresholds
+    cfg        = load_config()
+    url        = cfg.url
+    thresholds = cfg.thresholds
     history_jobs   = thresholds.get("history_jobs", 50)
     vram_warn      = thresholds.get("vram_warn_pct", 90)
     vram_crit      = thresholds.get("vram_critical_pct", 97)
@@ -212,7 +223,7 @@ async def _run_health_check() -> dict[str, Any]:
     disk_warn_pct  = thresholds.get("disk_warn_pct", 90.0)
     disk_crit_pct  = thresholds.get("disk_critical_pct", 95.0)
 
-    async with ComfyUIClient(url, timeout=_cfg.timeout) as client:
+    async with ComfyUIClient(url, timeout=cfg.timeout) as client:
         raw = await client.fetch_all(history_jobs=history_jobs)
 
     report = FullHealthReport(
@@ -229,7 +240,7 @@ async def _run_health_check() -> dict[str, Any]:
                 f"auto-switched to {alt_url} — update your settings to avoid this"
             )
             report.comfyui_url = alt_url
-            async with ComfyUIClient(alt_url, timeout=_cfg.timeout) as client2:
+            async with ComfyUIClient(alt_url, timeout=cfg.timeout) as client2:
                 raw = await client2.fetch_all(history_jobs=history_jobs)
             url = alt_url
 
@@ -290,7 +301,7 @@ async def _run_health_check() -> dict[str, Any]:
     report.checks.append(check_ram_health(raw["system_stats"], warn_pct=thresholds.get("ram_warn_pct", 85)))
 
     # 8. Nunchaku nodes — gated by nunchaku_checks config flag
-    if nunchaku.nodes_found and _cfg.get("nunchaku_checks", True):
+    if nunchaku.nodes_found and cfg.get("nunchaku_checks", True):
         report.checks.append(check_nunchaku_nodes(nunchaku))
 
     # 9. Error rate + generation stats
@@ -299,7 +310,7 @@ async def _run_health_check() -> dict[str, Any]:
     report.generation_stats = gen_stats
 
     # 10. Model files (via object_info)
-    model_check = check_model_files(raw["object_info"], _cfg.expected_models)
+    model_check = check_model_files(raw["object_info"], cfg.expected_models)
     report.checks.append(model_check)
 
     # Aggregate alerts and overall status

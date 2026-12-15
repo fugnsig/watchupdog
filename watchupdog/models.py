@@ -30,6 +30,7 @@ class SystemStats(BaseModel):
     ram_free: int = 0
     disk_free_bytes: int = 0
     disk_total_bytes: int = 0
+    python_version: str | None = None
     devices: list[DeviceInfo] = Field(default_factory=list)
 
 

@@ -90,7 +90,7 @@ def _get_key() -> str:
         if ch in (b"\r", b"\n"): return "enter"
         if ch == b"\x03":        raise KeyboardInterrupt
         try:    return ch.decode("utf-8")
-        except: return "other"
+        except Exception: return "other"
 
     else:
         # Linux / macOS — raw terminal mode

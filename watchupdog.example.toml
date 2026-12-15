@@ -1,6 +1,6 @@
 # watchupdog configuration — copy this file to watchupdog.toml and edit.
 #
-# Load order: --config flag → ./watchupdog.toml → ~/.config/watchupdog/watchupdog.toml
+# Load order: --config flag → ./watchupdog.toml → ~/.config/watchupdog/config.toml
 # All keys are optional; omitted keys use the defaults shown here.
 
 # ComfyUI URL. Auto-detected from running processes if omitted.
