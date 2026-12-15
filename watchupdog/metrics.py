@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import subprocess
 from typing import Any
 
@@ -49,6 +50,15 @@ def get_ram_info() -> dict[str, int] | None:
         return None
 
 
+def _safe_int(val: Any) -> int:
+    """Convert numeric val to int, returning 0 for bool, NaN, Inf, or non-numbers."""
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return 0
+    if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+        return 0
+    return int(val)
+
+
 def _sanitise_vram(total: int, used: int, free: int) -> tuple[int, int, int]:
     """
     Clamp raw NVML memory values to a coherent (total, used, free) triple.
@@ -68,12 +78,13 @@ def _sanitise_vram(total: int, used: int, free: int) -> tuple[int, int, int]:
     If total is unusable the triple (0, 0, 0) is returned and the caller should
     skip the device.
     """
+    t = _safe_int(total)
     # Sentinel check before any other arithmetic
-    if total <= 0 or total >= _VRAM_SANE_MAX_BYTES:
+    if t <= 0 or t >= _VRAM_SANE_MAX_BYTES:
         return 0, 0, 0
-    used  = max(0, min(int(used),  total))
-    free  = max(0, min(int(free),  total))
-    return int(total), used, free
+    u = max(0, min(_safe_int(used), t))
+    f = max(0, min(_safe_int(free), t))
+    return t, u, f
 
 
 def get_vram_info_pynvml() -> list[dict[str, Any]]:

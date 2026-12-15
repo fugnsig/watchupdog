@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -107,8 +108,12 @@ def _sanitize_thresholds(raw: dict[str, Any]) -> dict[str, Any]:
         if key in _THRESHOLD_SPECS:
             t, lo, hi = _THRESHOLD_SPECS[key]
             try:
+                if isinstance(val, bool):
+                    raise TypeError("bool is not a threshold number")
                 coerced: float = t(val)
-            except (TypeError, ValueError):
+                if isinstance(coerced, float) and (math.isnan(coerced) or math.isinf(coerced)):
+                    raise ValueError("non-finite float")
+            except (TypeError, ValueError, OverflowError):
                 coerced = t(defaults[key])
             out[key] = max(lo, min(hi, coerced))
         else:
@@ -134,15 +139,24 @@ class Config:
     @property
     def interval(self) -> int:
         try:
-            return int(self._data.get("interval", DEFAULT_CONFIG["interval"]))
-        except (TypeError, ValueError):
+            val = self._data.get("interval", DEFAULT_CONFIG["interval"])
+            if isinstance(val, bool):
+                raise TypeError("bool")
+            return int(val)
+        except (TypeError, ValueError, OverflowError):
             return int(DEFAULT_CONFIG["interval"])
 
     @property
     def timeout(self) -> float:
         try:
-            return float(self._data.get("timeout", DEFAULT_CONFIG["timeout"]))
-        except (TypeError, ValueError):
+            val = self._data.get("timeout", DEFAULT_CONFIG["timeout"])
+            if isinstance(val, bool):
+                raise TypeError("bool")
+            f = float(val)
+            if math.isnan(f) or math.isinf(f):
+                raise ValueError("non-finite")
+            return f
+        except (TypeError, ValueError, OverflowError):
             return float(DEFAULT_CONFIG["timeout"])
 
     @property
@@ -168,8 +182,11 @@ class Config:
     @property
     def max_backups(self) -> int:
         try:
-            return int(self._data.get("max_backups", 10))
-        except (TypeError, ValueError):
+            val = self._data.get("max_backups", 10)
+            if isinstance(val, bool):
+                raise TypeError("bool")
+            return int(val)
+        except (TypeError, ValueError, OverflowError):
             return 10
 
     @property

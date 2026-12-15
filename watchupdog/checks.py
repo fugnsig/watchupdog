@@ -453,7 +453,7 @@ def check_error_rate(
 
 
 def check_symlinks(
-    comfyui_path: "str | Path | None",
+    comfyui_path: "str | Path | None" = None,
     warn_gb: float = 20.0,
     critical_gb: float = 5.0,
 ) -> "tuple[HealthCheckResult, list]":
@@ -711,7 +711,8 @@ def _parse_system_stats(raw: dict[str, Any] | None) -> SystemStats:
 
     from .models import DeviceInfo
 
-    from .metrics import _sanitise_vram
+    from .metrics import _safe_int, _sanitise_vram
+    import math
 
     # `devices` must be a list of dicts.  Guard against null, wrong type,
     # and non-dict entries — all of which are valid JSON but crash the loop.
@@ -737,7 +738,7 @@ def _parse_system_stats(raw: dict[str, Any] | None) -> SystemStats:
             DeviceInfo(
                 name=str(d.get("name", "Unknown")),
                 type=str(d.get("type", "cpu")),
-                index=int(d.get("index", 0)) if isinstance(d.get("index"), (int, float)) else 0,
+                index=_safe_int(d.get("index", 0)),
                 vram_total=vram_total,
                 vram_free=vram_free,
             )
@@ -745,12 +746,17 @@ def _parse_system_stats(raw: dict[str, Any] | None) -> SystemStats:
 
     # CPU utilisation and RAM may be absent or wrong type — normalise before arithmetic.
     cpu_raw = raw.get("cpu_utilization", 0.0)
-    cpu = float(cpu_raw) if isinstance(cpu_raw, (int, float)) else 0.0
+    cpu = (
+        float(cpu_raw)
+        if not isinstance(cpu_raw, bool)
+        and isinstance(cpu_raw, (int, float))
+        and not math.isnan(cpu_raw)
+        and not math.isinf(cpu_raw)
+        else 0.0
+    )
 
-    ram_total_raw = raw.get("ram_total", 0)
-    ram_used_raw  = raw.get("ram_used",  0)
-    ram_total = int(ram_total_raw) if isinstance(ram_total_raw, (int, float)) else 0
-    ram_used  = int(ram_used_raw)  if isinstance(ram_used_raw,  (int, float)) else 0
+    ram_total = max(0, _safe_int(raw.get("ram_total", 0)))
+    ram_used  = max(0, _safe_int(raw.get("ram_used", 0)))
     ram_free  = max(0, ram_total - ram_used)
 
     sys_block = raw.get("system")
