@@ -200,3 +200,7 @@ See [LICENSE](LICENSE) for the full MIT license terms.
 ---
 
 Built by [Brodie Zotti](https://github.com/fugnsig)
+
+## Support
+
+If you find this project useful, you can support development on [Ko-fi](https://ko-fi.com/rimjobs).
